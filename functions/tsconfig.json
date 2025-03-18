@@ -1,15 +1,20 @@
 {
   "compilerOptions": {
+    "target": "ES6",
     "module": "commonjs",
-    "noImplicitReturns": true,
-    "noUnusedLocals": true,
+    "lib": ["es2017"],
+    "declaration": true,
     "outDir": "lib",
+    "rootDir": "src",
     "sourceMap": true,
+    "esModuleInterop": true,
     "strict": true,
-    "target": "es2017"
+    "skipLibCheck": true
   },
-  "compileOnSave": true,
   "include": [
-    "src"
+    "src/**/*.ts"
+  ],
+  "exclude": [
+    "node_modules"
   ]
 }
