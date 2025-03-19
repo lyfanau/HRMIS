@@ -13,26 +13,11 @@ import * as admin from "firebase-admin";
 // Initialize Firebase Admin SDK
 admin.initializeApp();
 
-const DepartmentTopics: {
-  name: string;
-  topic: string;
-}[] = [
-  {name: "Flutter", topic: "flutter-team"},
-  {name: "Android", topic: "android-team"},
-  {name: "iOS", topic: "ios-team"},
-  {name: "QA", topic: "qa-team"},
-  {name: "Backend", topic: "backend-team"},
-  {name: "Frontend", topic: "frontend-team"},
-  {name: "Devop", topic: "devops-team"},
-  {name: "Product", topic: "po-team"},
-  {name: "UI/UX", topic: "design-team"},
-];
-
 // Function to send notification
 exports.notifyOnLeaveChange = functions.firestore
   .document("teams/{teamId}/members/{memberId}/leaves/{leaveId}")
   .onWrite(async (change, context) => {
-    const {teamId, memberId} = context.params;
+    const { teamId, memberId } = context.params;
 
     // Get the new leave data
     const afterData = change.after.exists ? change.after.data() : null;
@@ -43,24 +28,51 @@ exports.notifyOnLeaveChange = functions.firestore
       .firestore()
       .doc(`teams/${teamId}/members/${memberId}`)
       .get();
-    const fcmTopic = DepartmentTopics.find((department) => {
-      return department.name === employeeDoc.data()?.department;
-    })?.topic;
+
+    const reportingDoc = await admin
+      .firestore()
+      .doc(`teams/${teamId}/members/${employeeDoc.data()?.reportId}`)
+      .get();
+
+    const fcmTopic = employeeDoc.data()?.topic;
+    const requestName = employeeDoc.data()?.name;
+    const formatDate = (timestamp: any) => {
+      const date = new Date(timestamp);
+      const options: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' };
+      return date.toLocaleDateString('en-US', options);
+    };
+
+    const requestDate = `${formatDate(afterData?.startDate)} - ${formatDate(afterData?.endDate)}`;
+    const approveName = reportingDoc.data()?.name;
 
     if (!fcmTopic) {
       return null;
     }
 
     // Determine the type of change
-    const messageTitle = "Leave Request Update";
+    let messageTitle = "Leave Request";
     let messageBody = "";
 
     if (!beforeData && afterData) {
-      messageBody = "A new leave request has been created.";
+      messageTitle = `${requestName} has requested a leave`;
+      messageBody = `On ${requestDate}`;
     } else if (beforeData && afterData) {
-      messageBody = "A leave request has been updated.";
+      if (afterData?.status === "APPROVED") {
+        messageTitle = `${approveName} has approved a leave`;
+        messageBody = `${requestName}'s leave request on ${requestDate} has been approved.`;
+      } else if (afterData?.status === "REJECTED") {
+        messageTitle = `${approveName} has rejected a leave`;
+        messageBody = `${requestName}'s leave request on ${requestDate} has been rejected.`;
+      } else if (afterData?.status === "CANCELED") {
+        messageTitle = `${requestName} has canceled a leave`;
+        messageBody = `${requestName} canceld a leave on ${requestDate}`;
+      } else {  
+        messageTitle = `Leave updated`;
+        messageBody = "Leave has been updated.";
+      }
     } else {
-      messageBody = "A leave request has been deleted.";
+      // messageBody = "A leave request has been deleted.";
+      return null;
     }
 
     // Define the topic (you can make it dynamic per department, role, etc.)
