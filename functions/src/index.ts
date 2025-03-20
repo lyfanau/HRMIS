@@ -9,6 +9,7 @@
 
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import dayjs from "dayjs";
 
 // Initialize Firebase Admin SDK
 admin.initializeApp();
@@ -17,7 +18,7 @@ admin.initializeApp();
 exports.notifyOnLeaveChange = functions.firestore
   .document("teams/{teamId}/members/{memberId}/leaves/{leaveId}")
   .onWrite(async (change, context) => {
-    const { teamId, memberId } = context.params;
+    const {teamId, memberId} = context.params;
 
     // Get the new leave data
     const afterData = change.after.exists ? change.after.data() : null;
@@ -34,18 +35,15 @@ exports.notifyOnLeaveChange = functions.firestore
       .doc(`teams/${teamId}/members/${employeeDoc.data()?.reportId}`)
       .get();
 
-    const fcmTopic = employeeDoc.data()?.topic;
+    const fcmTopics: string[] = employeeDoc.data()?.topic.split(", ");
     const requestName = employeeDoc.data()?.name;
-    const formatDate = (timestamp: any) => {
-      const date = new Date(timestamp);
-      const options: Intl.DateTimeFormatOptions = { day: '2-digit', month: 'short', year: 'numeric' };
-      return date.toLocaleDateString('en-US', options);
-    };
+    const formatStartDate = dayjs(afterData?.startDate.toDate()).format("DD-MM-YYYY");
+    const formatEndDate = dayjs(afterData?.endDate.toDate()).format("DD-MM-YYYY");
 
-    const requestDate = `${formatDate(afterData?.startDate)} - ${formatDate(afterData?.endDate)}`;
+    const requestDate = `${formatStartDate} - ${formatEndDate}`;
     const approveName = reportingDoc.data()?.name;
 
-    if (!fcmTopic) {
+    if (!fcmTopics?.length) {
       return null;
     }
 
@@ -65,9 +63,9 @@ exports.notifyOnLeaveChange = functions.firestore
         messageBody = `${requestName}'s leave request on ${requestDate} has been rejected.`;
       } else if (afterData?.status === "CANCELED") {
         messageTitle = `${requestName} has canceled a leave`;
-        messageBody = `${requestName} canceld a leave on ${requestDate}`;
-      } else {  
-        messageTitle = `Leave updated`;
+        messageBody = `${requestName} canceled a leave on ${requestDate}`;
+      } else {
+        messageTitle = "Leave updated";
         messageBody = "Leave has been updated.";
       }
     } else {
@@ -84,13 +82,31 @@ exports.notifyOnLeaveChange = functions.firestore
         title: messageTitle,
         body: messageBody,
       },
-      topic: fcmTopic, // Send to the topic
+      android: {
+        notification: {
+          imageUrl: employeeDoc.data()?.imageUrl,
+        },
+      },
+      apns: {
+        payload: {
+          aps: {
+            "mutable-content": 1,
+          },
+        },
+        fcm_options: {
+          image: employeeDoc.data()?.imageUrl,
+        },
+      },
+      condition: fcmTopics.map((fcmTopic) => (`'${fcmTopic}' in topics`)).join(" || "),
+      data: {
+        leave: JSON.stringify(afterData),
+      },
     };
 
     // Send message to the topic
     try {
       await admin.messaging().send(payload);
-      console.log(`Notification sent to topic: ${fcmTopic}`);
+      console.log(`Notification sent to topic: ${fcmTopics?.join(", ")}`);
     } catch (error) {
       console.error("Error sending notification:", error);
     }
