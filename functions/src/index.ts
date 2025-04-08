@@ -9,24 +9,10 @@
 
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
+import dayjs from "dayjs";
 
 // Initialize Firebase Admin SDK
 admin.initializeApp();
-
-const DepartmentTopics: {
-  name: string;
-  topic: string;
-}[] = [
-  {name: "Flutter", topic: "flutter-team"},
-  {name: "Android", topic: "android-team"},
-  {name: "iOS", topic: "ios-team"},
-  {name: "QA", topic: "qa-team"},
-  {name: "Backend", topic: "backend-team"},
-  {name: "Frontend", topic: "frontend-team"},
-  {name: "Devop", topic: "devops-team"},
-  {name: "Product", topic: "po-team"},
-  {name: "UI/UX", topic: "design-team"},
-];
 
 // Function to send notification
 exports.notifyOnLeaveChange = functions.firestore
@@ -43,42 +29,93 @@ exports.notifyOnLeaveChange = functions.firestore
       .firestore()
       .doc(`teams/${teamId}/members/${memberId}`)
       .get();
-    const fcmTopic = DepartmentTopics.find((department) => {
-      return department.name === employeeDoc.data()?.department;
-    })?.topic;
 
-    if (!fcmTopic) {
+    const reportingDoc = await admin
+      .firestore()
+      .doc(`teams/${teamId}/members/${employeeDoc.data()?.reportId}`)
+      .get();
+
+    const fcmTopics: string[] = employeeDoc.data()?.topic.split(", ");
+    const requestName = employeeDoc.data()?.name;
+    const formatStartDate = dayjs(afterData?.startDate.toDate()).format("DD-MM-YYYY");
+    const formatEndDate = dayjs(afterData?.endDate.toDate()).format("DD-MM-YYYY");
+
+    const requestDate = `${formatStartDate} - ${formatEndDate}`;
+    const approveName = reportingDoc.data()?.name;
+
+    if (!fcmTopics?.length) {
       return null;
     }
 
+
+    // topic: flutter-team, ctg-team
     // Determine the type of change
-    const messageTitle = "Leave Request Update";
+    let messageTitle = "Leave Request";
     let messageBody = "";
+    let sendTopic = "";
 
     if (!beforeData && afterData) {
-      messageBody = "A new leave request has been created.";
+      messageTitle = `${requestName} has requested a leave`;
+      messageBody = `On ${requestDate}`;
+      sendTopic = fcmTopics[0];
     } else if (beforeData && afterData) {
-      messageBody = "A leave request has been updated.";
+      if (afterData?.status === "APPROVED") {
+        messageTitle = `${approveName} has approved a leave`;
+        messageBody = `${requestName}'s leave request on ${requestDate} has been approved.`;
+        sendTopic = fcmTopics[1];
+      } else if (afterData?.status === "REJECTED") {
+        messageTitle = `${approveName} has rejected a leave`;
+        messageBody = `${requestName}'s leave request on ${requestDate} has been rejected.`;
+        sendTopic = fcmTopics[0];
+      } else if (afterData?.status === "CANCELED") {
+        messageTitle = `${requestName} has canceled a leave`;
+        messageBody = `${requestName} canceled a leave on ${requestDate}`;
+        sendTopic = fcmTopics[0];
+      } else {
+        messageTitle = "Leave updated";
+        messageBody = "Leave has been updated.";
+        sendTopic = fcmTopics[0];
+      }
     } else {
-      messageBody = "A leave request has been deleted.";
+      // messageBody = "A leave request has been deleted.";
+      return null;
     }
 
     // Define the topic (you can make it dynamic per department, role, etc.)
     // const topic = "leave-updates"; // Example: All employees get notified
-
+    // fcmTopics.map((fcmTopic) => (`'${fcmTopic}' in topics`)).join(" || ") //All topics
     // FCM Message payload
+
     const payload = {
       notification: {
         title: messageTitle,
         body: messageBody,
       },
-      topic: fcmTopic, // Send to the topic
+      android: {
+        notification: {
+          imageUrl: employeeDoc.data()?.imageUrl,
+        },
+      },
+      apns: {
+        payload: {
+          aps: {
+            "mutable-content": 1,
+          },
+        },
+        fcm_options: {
+          image: employeeDoc.data()?.imageUrl,
+        },
+      },
+      condition: `'${sendTopic}' in topics`,
+      data: {
+        leave: JSON.stringify(afterData),
+      },
     };
 
     // Send message to the topic
     try {
       await admin.messaging().send(payload);
-      console.log(`Notification sent to topic: ${fcmTopic}`);
+      console.log(`Notification sent to topic: ${fcmTopics?.join(", ")}`);
     } catch (error) {
       console.error("Error sending notification:", error);
     }
