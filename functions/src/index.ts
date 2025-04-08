@@ -47,26 +47,33 @@ exports.notifyOnLeaveChange = functions.firestore
       return null;
     }
 
+
+    //topic: flutter-team, ctg-team
     // Determine the type of change
     let messageTitle = "Leave Request";
     let messageBody = "";
+    let sendTopic = "";
 
     if (!beforeData && afterData) {
       messageTitle = `${requestName} has requested a leave`;
       messageBody = `On ${requestDate}`;
+      sendTopic = fcmTopics[0];
     } else if (beforeData && afterData) {
       if (afterData?.status === "APPROVED") {
         messageTitle = `${approveName} has approved a leave`;
         messageBody = `${requestName}'s leave request on ${requestDate} has been approved.`;
+        sendTopic = fcmTopics[1];
       } else if (afterData?.status === "REJECTED") {
         messageTitle = `${approveName} has rejected a leave`;
         messageBody = `${requestName}'s leave request on ${requestDate} has been rejected.`;
+        sendTopic = fcmTopics[0];
       } else if (afterData?.status === "CANCELED") {
         messageTitle = `${requestName} has canceled a leave`;
         messageBody = `${requestName} canceled a leave on ${requestDate}`;
       } else {
         messageTitle = "Leave updated";
         messageBody = "Leave has been updated.";
+        sendTopic = fcmTopics[0];
       }
     } else {
       // messageBody = "A leave request has been deleted.";
@@ -75,8 +82,9 @@ exports.notifyOnLeaveChange = functions.firestore
 
     // Define the topic (you can make it dynamic per department, role, etc.)
     // const topic = "leave-updates"; // Example: All employees get notified
-
+    // fcmTopics.map((fcmTopic) => (`'${fcmTopic}' in topics`)).join(" || ") //All topics
     // FCM Message payload
+
     const payload = {
       notification: {
         title: messageTitle,
@@ -97,7 +105,7 @@ exports.notifyOnLeaveChange = functions.firestore
           image: employeeDoc.data()?.imageUrl,
         },
       },
-      condition: fcmTopics.map((fcmTopic) => (`'${fcmTopic}' in topics`)).join(" || "),
+      condition: '${sendTopic} in topics',
       data: {
         leave: JSON.stringify(afterData),
       },
