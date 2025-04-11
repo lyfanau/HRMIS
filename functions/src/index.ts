@@ -10,6 +10,11 @@
 import * as functions from "firebase-functions";
 import * as admin from "firebase-admin";
 import dayjs from "dayjs";
+import utc from "dayjs/plugin/utc";
+import timezone from "dayjs/plugin/timezone";
+
+dayjs.extend(utc);
+dayjs.extend(timezone);
 
 // Initialize Firebase Admin SDK
 admin.initializeApp();
@@ -37,8 +42,8 @@ exports.notifyOnLeaveChange = functions.firestore
 
     const fcmTopics: string[] = employeeDoc.data()?.topic.split(", ");
     const requestName = employeeDoc.data()?.name;
-    const formatStartDate = dayjs(afterData?.startDate.toDate()).format("DD-MM-YYYY");
-    const formatEndDate = dayjs(afterData?.endDate.toDate()).format("DD-MM-YYYY");
+    const formatStartDate = dayjs.tz(afterData?.startDate.toDate(), "Asia/Phnom_Penh").format("DD-MM-YYYY");
+    const formatEndDate = dayjs.tz(afterData?.endDate.toDate(), "Asia/Phnom_Penh").format("DD-MM-YYYY");
 
     const requestDate = `${formatStartDate} - ${formatEndDate}`;
     const approveName = reportingDoc.data()?.name;
