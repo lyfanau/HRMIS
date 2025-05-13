@@ -12,12 +12,22 @@ import * as admin from "firebase-admin";
 import dayjs from "dayjs";
 import utc from "dayjs/plugin/utc";
 import timezone from "dayjs/plugin/timezone";
+import {excelBase64} from "./utils/excel";
+import fs from "fs";
 
 dayjs.extend(utc);
 dayjs.extend(timezone);
 
 // Initialize Firebase Admin SDK
 admin.initializeApp();
+
+let canadiaBase64Image ="";
+fs.readFile("src/resource/static/cnb_logo_base64.txt", "utf8", (err, data) => {
+  if (err) {
+    throw new Error(`Failed to read base64 image file: ${err.message}`);
+  }
+  canadiaBase64Image = data;
+});
 
 // Function to send notification
 exports.notifyOnLeaveChange = functions.firestore
@@ -127,3 +137,99 @@ exports.notifyOnLeaveChange = functions.firestore
 
     return null;
   });
+
+
+export const downloadLeaveReport = functions.region("asia-southeast1").https.onRequest(async (req, res: any) => {
+  if (req.method !== "POST") {
+    return res.status(200).send({
+      "status": {
+        "code": 1,
+        "errorCode": "MB_METHOD_NOT_ALLOW",
+        "timestamp": new Date().getTime(),
+      },
+      "data": null,
+    });
+  }
+
+  const {staffId, fromDate, toDate, fileType = "EXCEL" || "PDF"} = req.body;
+
+  const validFileTypes = ["EXCEL", "PDF"];
+  if (!validFileTypes.includes(fileType)) {
+    return res.status(200).send({
+      "status": {
+        "code": 1,
+        "errorCode": "MB_INVALID_FILE_TYPE",
+        "timestamp": new Date().getTime(),
+      },
+      "data": null,
+    });
+  }
+
+  try {
+    const teamDoc = admin.firestore()
+      .collection("teams")
+      .limit(1)
+      .get();
+    if ((await teamDoc).empty) {
+      return res.status(500).send("Internal Server Error");
+    }
+    const teamId = (await teamDoc).docs[0].id;
+    const query = admin.firestore()
+      .collection("teams")
+      .doc(teamId)
+      .collection("members")
+      .doc(staffId)
+      .collection("leaves");
+    let leaveDocs = await query
+      .get();
+    const today = new Date();
+    today.setHours(0, 0, 0, 0); // Normalize to start of the day
+    if (fromDate && toDate) {
+      if (toDate && new Date(toDate) > today) {
+        leaveDocs = await query.where("startDate", ">=", new Date(fromDate))
+          .where("startDate", "<=", new Date(today))
+          .get();
+      } else {
+        leaveDocs = await query.where("startDate", ">=", new Date(fromDate))
+          .where("startDate", "<=", new Date(toDate))
+          .get();
+      }
+    }
+
+    const staffDocs = await admin.firestore()
+      .collection("teams")
+      .doc("CXm7CdDbLzUVfuFEFuY0XFFWtQB3")
+      .collection("members")
+      .doc(staffId)
+      .get();
+
+    if (fileType == "EXCEL") {
+      return res.status(200).send({
+        "status": {
+          "code": 0,
+          "errorCode": "MB_SUCCESS",
+          "timestamp": new Date().getTime(),
+        },
+        "data": {statementDownload: await excelBase64(leaveDocs, staffDocs, fromDate, toDate,
+          canadiaBase64Image)},
+      });
+    }
+    return res.status(200).send({
+      "status": {
+        "code": 0,
+        "errorCode": "MB_SUCCESS",
+        "timestamp": new Date().getTime(),
+      },
+      "data": null,
+    });
+  } catch (error) {
+    return res.status(200).send({
+      "status": {
+        "code": 1,
+        "errorCode": "MB_SERVER_ERROR",
+        "timestamp": new Date().getTime(),
+      },
+      "data": null,
+    });
+  }
+});

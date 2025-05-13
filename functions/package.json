@@ -17,6 +17,7 @@
   "dependencies": {
     "@types/node": "^22.13.10",
     "dayjs": "^1.11.13",
+    "exceljs": "^4.4.0",
     "firebase-admin": "^11.8.0",
     "firebase-functions": "^4.3.1"
   },

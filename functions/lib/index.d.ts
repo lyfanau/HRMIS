@@ -6,4 +6,5 @@
  *
  * See a full list of supported triggers at https://firebase.google.com/docs/functions
  */
-export {};
+import * as functions from "firebase-functions";
+export declare const downloadLeaveReport: functions.HttpsFunction;
